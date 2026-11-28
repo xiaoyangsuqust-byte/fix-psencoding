@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    # 这个工具存在的理由就是 PowerShell 5.1 的行为，所以必须跑在 Windows + 5.1 上，
+    # 不能拿 pwsh 7 代替 —— 那玩意儿默认按 UTF-8 读，这堆坑根本不出现。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 确认是 Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $PSVersionTable |
+            Format-List | Out-String | Write-Host
+          if ($PSVersionTable.PSVersion.Major -ne 5) {
+            Write-Error "跑错版本了：这组测试要在 PowerShell 5.1 上跑"
+            exit 1
+          }
+
+      - name: 跑测试
+        shell: powershell
+        run: .\tests\run-tests.ps1
