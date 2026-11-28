@@ -23,6 +23,23 @@ jobs:
             exit 1
           }
 
+      # GitHub 网页编辑器和网页上传都不写 BOM，所以仓库里这份 run-tests.ps1 是无 BOM 的 UTF-8
+      # —— 正好是这工具要修的那种文件。第一次跑 CI 就是死在这：PowerShell 5.1 读不了它，
+      # 报语法错。所以先拿它自己修一遍再跑。这一步本身也算一次集成测试。
+      - name: 先让它修一遍自己（仓库里的测试脚本没有 BOM）
+        shell: powershell
+        run: |
+          .\Fix-PsEncoding.ps1 -Path .\tests -Fix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 确认测试脚本已经有 BOM
+        shell: powershell
+        run: |
+          $b = [System.IO.File]::ReadAllBytes(".\tests\run-tests.ps1")
+          $hasBom = ($b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)
+          Write-Host "tests\run-tests.ps1 有 BOM: $hasBom"
+          if (-not $hasBom) { Write-Error "修完还是没有 BOM，工具坏了"; exit 1 }
+
       - name: 跑测试
         shell: powershell
         run: .\tests\run-tests.ps1
