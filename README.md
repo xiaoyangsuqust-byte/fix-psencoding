@@ -58,7 +58,31 @@ parseErrors=1
 
 退出码：`0` 全部正常，`1` 有可修的（加 `-Fix` 就能修），`2` 有需要人工处理的。
 
-## 它不做什么
+## 自己验一遍
+
+不用准备夹具，下面这段造出四种状态，跑一遍就知道它判得对不对（`$false` 就是不写 BOM）：
+
+```powershell
+$dir = Join-Path $env:TEMP "psbom-demo"
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$utf8Bom   = New-Object System.Text.UTF8Encoding($true)
+
+# 1. 中文 + 无 BOM —— 期望 need-bom
+[System.IO.File]::WriteAllText("$dir\cn-no-bom.ps1", "# 中文注释`r`nWrite-Host 'hi'`r`n", $utf8NoBom)
+# 2. 纯 ASCII —— 期望 ok-ascii（不该被动）
+[System.IO.File]::WriteAllText("$dir\ascii.ps1", "# plain`r`nWrite-Host 'hi'`r`n", $utf8NoBom)
+# 3. GBK 编码 —— 期望 bad-utf8（不该被动）
+$gbk = [System.Text.Encoding]::GetEncoding(936).GetBytes("# 中文`r`nWrite-Host 'hi'`r`n")
+[System.IO.File]::WriteAllBytes("$dir\gbk.ps1", $gbk)
+# 4. 中文 + 有 BOM —— 期望 ok-bom
+[System.IO.File]::WriteAllText("$dir\with-bom.ps1", "# 中文`r`nWrite-Host 'hi'`r`n", $utf8Bom)
+
+.\Fix-PsEncoding.ps1 -Path $dir      # 期望：2 正常、1 需要补 BOM、1 要人工看
+.\Fix-PsEncoding.ps1 -Path $dir -Fix # 只补第 1 个
+```
+
+用它自己扫一遍自己的脚本目录，也是最实在的测试。## 它不做什么
 
 - **不改内容**。一个字节都不动，只在开头插 3 个字节。
 - **不碰纯 ASCII 文件**。没有中文就不需要 BOM，少一次改动少一个风险。
@@ -72,6 +96,19 @@ parseErrors=1
 - 文件要提交到要求「无 BOM」的 lint 规则里 —— 那应该改 lint 规则或者改 PS 版本，不是改注释。
 - 你在用 Git，且团队对 BOM 有约定。
 
+## 跑测试
+
+```powershell
+.\tests\run-tests.ps1
+```
+
+13 项断言，全在临时目录里现造现删，不留垃圾。测的是「判定对不对」和「该改的改了、不该改的没动」，
+不是「程序没崩」。CI 在 GitHub Actions 上跑同一份（`.github\workflows\ci.yml`，windows runner + PS 5.1）。
+一个跑出来的坑，记在这儿：**GitHub 网页编辑器和网页上传都不写 BOM**，所以仓库里那份
+`tests\run-tests.ps1` 是无 BOM 的 UTF-8 —— 正好是这工具要修的东西。第一次 CI 就是死在这，
+PowerShell 5.1 读不了它。现在 CI 第一步先让它修一遍自己再跑测试，那一步本身也算一次集成测试。
+
+（想彻底避免的话：用 `git` 提交本地文件，别用网页编辑器改 `.ps1`。）
 ## 要求
 
 PowerShell 5.1 或更高。零依赖，单文件。
